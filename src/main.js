@@ -87,8 +87,8 @@ function renderFilters(){
       <button class="primary-btn full" id="apply-filters">Применить фильтры</button>
     </section>`);
   const bind=(id,key,out,suffix="")=>$("#"+id).oninput=e=>{state[key]=e.target.value;$("#"+out).textContent=e.target.value+suffix;};
-  bind("min-spread","minSpread","spread-val","%");bind("min-liq","minLiquidity","liq-val");bind("max-slip","maxSlippage","slip-val","%");
-  $("#apply-filters").onclick=()=>{state.results=state.results.filter(r=>r.netSpreadPct!=null&&r.netSpreadPct>=Number(state.minSpread));state.view="feed";render();};
+  bind("min-spread","minSpread","spread-val","%");bind("min-liq","minLiquidity","liq-val");
+  $("#apply-filters").onclick=()=>{state.results=state.results.filter(r=>r.grossSpreadPct>=Number(state.minSpread)&&Math.min(r.buyVolume24hUsd||0,r.sellVolume24hUsd||0)>=Number(state.minLiquidity));state.view="feed";render();};
 }
 function render(){if(state.view==="details")return renderDetails();if(state.view==="filters")return renderFilters();renderFeed();}
 async function loadCmcOverview(){
