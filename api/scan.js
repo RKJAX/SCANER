@@ -48,8 +48,14 @@ async function safeMarkets(exchange) {
   await exchange.loadMarkets();
   return exchange.markets;
 }
-function marketFor(markets, symbol, type) {
-  return Object.values(markets).find(m => m.symbol === symbol && m.active !== false && (type === "spot" ? m.spot : m.swap && m.linear && m.quote === "USDT" && m.settle === "USDT"));
+function marketFor(markets, pair, type) {
+  return Object.values(markets).find(m =>
+    m.active !== false && m.base + "/" + m.quote === pair &&
+    (type === "spot" ? m.spot === true : m.swap === true && m.linear === true && m.quote === "USDT" && m.settle === "USDT")
+  );
+}
+function depthUsd(levels) {
+  return (levels || []).reduce((sum, [price, qty]) => sum + price * qty, 0);
 }
 async function fetchLeg(exchange, market, side) {
   const book = await exchange.fetchOrderBook(market.symbol, 20);
@@ -76,6 +82,8 @@ async function scanRoute(buyEx, sellEx, pair, amount) {
     buyPrice: purchase.vwap, sellPrice: sale.vwap, amount,
     grossSpreadPct: (sale.vwap / purchase.vwap - 1) * 100,
     netSpreadPct: null, feesConfirmed: false, fundingRate: null,
+    slippagePct: Math.max(0, (purchase.vwap / buy.book.asks[0][0] - 1) * 100, (sell.book.bids[0][0] - sale.vwap) / sell.book.bids[0][0] * 100),
+    liquidityUsd: Math.min(depthUsd(buy.book.asks), depthUsd(sell.book.bids)),
     status: "Нет подтверждённых комиссий"
   };
   const funding = typeof sellEx.fetchFundingRate === "function"
@@ -83,6 +91,11 @@ async function scanRoute(buyEx, sellEx, pair, amount) {
   const fundingRate = num(funding?.fundingRate);
   const gross = (sale.vwap / purchase.vwap - 1) * 100;
   const feePct = (buyFee + sellFee) * 100;
+  const bestAsk = buy.book.asks[0][0], bestBid = sell.book.bids[0][0];
+  const buySlippagePct = (purchase.vwap / bestAsk - 1) * 100;
+  const sellSlippagePct = (bestBid - sale.vwap) / bestBid * 100;
+  const slippagePct = Math.max(0, buySlippagePct, sellSlippagePct);
+  const liquidityUsd = Math.min(depthUsd(buy.book.asks), depthUsd(sell.book.bids));
   const fundingPct = fundingRate === null ? null : fundingRate * 100;
   const net = fundingPct === null ? null : gross - feePct + fundingPct;
   return {
@@ -91,6 +104,7 @@ async function scanRoute(buyEx, sellEx, pair, amount) {
     baseAmount: purchase.base, grossSpreadPct: gross,
     buyFeePct: buyFee * 100, sellFeePct: sellFee * 100,
     fundingRatePct: fundingPct, netSpreadPct: net,
+    slippagePct, liquidityUsd,
     feesConfirmed: true, fundingConfirmed: fundingRate !== null,
     updatedAt: new Date().toISOString(),
     buyUrl: buyEx.urls?.www || null, sellUrl: sellEx.urls?.www || null
