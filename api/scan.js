@@ -225,7 +225,7 @@ export default async function handler(req,res){
   settled.forEach((item,i)=>{
     const reqItem=requests[i],key=reqItem.id+":"+reqItem.marketType;
     if(item.status==="fulfilled")markets[key]=item.value;
-    else errors.push({exchange:reqItem.id,marketType:reqItem.marketType,message:item.reason?.message||"API error"});
+    else errors.push({exchange:reqItem.id,marketType:reqItem.marketType,skipped:true,message:item.reason?.message||"API error"});
   });
   const results=[];
   for(const buyId of ids)for(const sellId of ids){
