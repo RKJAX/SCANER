@@ -1,119 +1,226 @@
-const EXCHANGES = [
-  { id: "binance", name: "Binance", slugs: ["binance"] },
-  { id: "bybit", name: "Bybit", slugs: ["bybit"] },
-  { id: "okx", name: "OKX", slugs: ["okx"] },
-  { id: "bitget", name: "Bitget", slugs: ["bitget"] },
-  { id: "gateio", name: "Gate.io", slugs: ["gate-io", "gateio"] },
-  { id: "bingx", name: "BingX", slugs: ["bingx"] },
-  { id: "htx", name: "HTX", slugs: ["htx"] },
-  { id: "kucoin", name: "KuCoin", slugs: ["kucoin"] },
-  { id: "mexc", name: "MEXC", slugs: ["mexc"] },
-  { id: "hyperliquid", name: "Hyperliquid", slugs: ["hyperliquid"] },
-  { id: "bitmart", name: "BitMart", slugs: ["bitmart"] },
-  { id: "xt", name: "XT.com", slugs: ["xt-com", "xt"] },
-  { id: "ourbit", name: "Ourbit", slugs: ["ourbit"] },
-  { id: "kcex", name: "KCEX", slugs: ["kcex"] },
-  { id: "ju", name: "Ju.com", slugs: ["ju-com", "ju"] },
-  { id: "levex", name: "LeveX", slugs: ["levex"] },
-  { id: "edgex", name: "edgeX", slugs: ["edgex"] },
-  { id: "aster", name: "ASTER", slugs: ["aster"] },
-  { id: "kraken", name: "Kraken", slugs: ["kraken"] },
-  { id: "coinbase", name: "Coinbase", slugs: ["coinbase-exchange", "coinbase"] }
-];
-const API = "https://pro-api.coinmarketcap.com";
-async function cmc(path, params) {
-  const key = process.env.CMC_API_KEY;
-  if (!key) throw new Error("CMC_API_KEY не настроен. Для реальных рыночных пар нужен ключ CoinMarketCap API.");
-  const url = new URL(path, API);
-  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
-  const response = await fetch(url, { headers: { "X-CMC_PRO_API_KEY": key, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || body.status?.error_code) {
-    const message = body.status?.error_message || `CoinMarketCap API HTTP ${response.status}`;
-    if (response.status === 403) throw new Error("CoinMarketCap отклонил запрос. Endpoint Spot Market Pairs доступен на тарифах Growth и выше.");
-    if (response.status === 429) throw new Error("Превышен лимит запросов CoinMarketCap.");
-    throw new Error(message);
-  }
-  return body.data;
-}
-function config(id) { return EXCHANGES.find(x => x.id === id); }
-function symbolOf(record, derivative = false) {
-  const value = derivative ? record.market_pair_symbol : record.market_pair;
-  return String(value || "").toUpperCase().replace(/\s/g, "");
-}
-function quoteSymbol(record) {
-  return String(record.market_pair_quote?.symbol || record.market_pair_quote?.currency_symbol || "").toUpperCase();
-}
-function valid(n) { return Number.isFinite(n) && n > 0; }
-function cleanSpot(p) {
-  const q = p.quote?.USD || p.quote?.exchange_reported || {};
-  return {
-    exchangeName: p.exchange?.name || "—", slug: String(p.exchange?.slug || "").toLowerCase(),
-    pair: symbolOf(p), price: Number(q.price),
-    volume24hUsd: q.volume_24h == null && q.volume_24h_quote == null ? null : Number(q.volume_24h ?? q.volume_24h_quote),
-    updatedAt: q.last_updated || null, marketUrl: p.market_url || null
-  };
-}
-function cleanPerp(p) {
-  const q = (p.quotes || []).find(x => x.convert_symbol === "USD") || p.quotes?.[0] || {};
-  const reported = (p.exchange_reported_quotes || []).find(x => x.convert_symbol === "USD") || p.exchange_reported_quotes?.[0] || {};
-  return {
-    exchangeName: p.exchange?.exchange_name || "—", slug: String(p.exchange?.exchange_slug || "").toLowerCase(),
-    pair: symbolOf(p, true), price: Number(q.price ?? reported.price),
-    volume24hUsd: q.volume_24h == null && reported.volume_24h_quote == null ? null : Number(q.volume_24h ?? reported.volume_24h_quote),
-    fundingRate: reported.funding_rate == null || reported.funding_rate === "" ? null : (Number.isFinite(Number(reported.funding_rate)) ? Number(reported.funding_rate) : null),
-    openInterest: Number(q.open_interest ?? reported.open_interest),
-    updatedAt: reported.last_updated || q.last_updated || null
-  };
-}
-function matches(slug, id) { return Boolean(config(id)?.slugs.includes(slug)); }
+import ccxt from "ccxt";
 
-export default async function handler(req, res) {
-  if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
-  const ids = String(req.query.exchanges || "").split(",").filter(Boolean);
-  const pair = String(req.query.pair || "BTC/USDT").trim().toUpperCase();
-  const amount = Number(req.query.amount || 1000);
-  if (ids.length < 1 || ids.length > 4 || ids.some(id => !config(id))) return res.status(400).json({ error: "Выберите от 1 до 4 бирж из списка." });
-  if (!/^[A-Z0-9]{2,20}\/USDT$/.test(pair) || !Number.isFinite(amount) || amount <= 0 || amount > 10000000) return res.status(400).json({ error: "Проверьте торговую пару и сумму сделки в USDT." });
-  const symbol = pair.split("/")[0];
-  try {
-    const [spotData, perpData] = await Promise.all([
-      cmc("/v2/cryptocurrency/market-pairs/latest", { symbol, category: "spot", matched_symbol: "USDT", convert: "USD", limit: 5000, aux: "market_url" }),
-      cmc("/v5/cryptocurrency/derivatives/market-pairs/list/latest", { crypto_symbol: symbol, category: "perpetual", matched_symbol: "USDT", convert: "USD", limit: 5000 })
+const EXCHANGES = [
+  {id:"binance",name:"Binance",spot:"binance",swap:"binanceusdm"},
+  {id:"bybit",name:"Bybit",spot:"bybit",swap:"bybit"},
+  {id:"okx",name:"OKX",spot:"okx",swap:"okx"},
+  {id:"bitget",name:"Bitget",spot:"bitget",swap:"bitget"},
+  {id:"gateio",name:"Gate.io",spot:"gateio",swap:"gateio"},
+  {id:"bingx",name:"BingX",spot:"bingx",swap:"bingx"},
+  {id:"htx",name:"HTX",spot:"htx",swap:"htx"},
+  {id:"kucoin",name:"KuCoin",spot:"kucoin",swap:"kucoinfutures"},
+  {id:"mexc",name:"MEXC",spot:"mexc",swap:"mexc"},
+  {id:"hyperliquid",name:"Hyperliquid",spot:"hyperliquid",swap:"hyperliquid"},
+  {id:"bitmart",name:"BitMart",spot:"bitmart",swap:"bitmart"},
+  {id:"xt",name:"XT.com",spot:"xt",swap:"xt"},
+  {id:"ourbit",name:"Ourbit",custom:true,spot:true,swap:false},
+  {id:"kcex",name:"KCEX",custom:true,spot:true,swap:false},
+  {id:"ju",name:"Ju.com",custom:true,spot:true,swap:true},
+  {id:"levex",name:"LeveX",custom:true,spot:false,swap:false},
+  {id:"edgex",name:"edgeX",custom:true,spot:false,swap:true},
+  {id:"aster",name:"ASTER",spot:"aster",swap:"aster"},
+  {id:"kraken",name:"Kraken",spot:"kraken",swap:"krakenfutures"},
+  {id:"coinbase",name:"Coinbase",spot:"coinbaseexchange",swap:"coinbaseinternational"}
+];
+
+const EXCHANGE_LINKS = {
+  binance:"https://www.binance.com/en/trade/{base}_{quote}?type=spot",
+  bybit:"https://www.bybit.com/trade/spot/{base}/{quote}",
+  okx:"https://www.okx.com/trade-spot/{base}-{quote}",
+  bitget:"https://www.bitget.com/spot/{base}{quote}",
+  gateio:"https://www.gate.com/trade/{base}_{quote}",
+  bingx:"https://bingx.com/en/spot/{base}-{quote}",
+  htx:"https://www.htx.com/en-us/trade/{base}_{quote}?type=spot",
+  kucoin:"https://www.kucoin.com/trade/{base}-{quote}",
+  mexc:"https://www.mexc.com/exchange/{base}_{quote}",
+  hyperliquid:"https://app.hyperliquid.xyz/trade/{base}",
+  bitmart:"https://www.bitmart.com/trade/en-US?symbol={base}_{quote}",
+  xt:"https://www.xt.com/en/trade/{base}_{quote}",
+  ourbit:"https://www.ourbit.com/exchange/{base}_{quote}",
+  kcex:"https://www.kcex.com/exchange/{base}_{quote}",
+  ju:"https://www.ju.com/trade/{base}_{quote}",
+  edgex:"https://app.edgex.exchange/",
+  aster:"https://www.asterdex.com/en/trade/{base}USDT",
+  kraken:"https://pro.kraken.com/app/trade/{base}-{quote}",
+  coinbase:"https://www.coinbase.com/advanced-trade/spot/{base}-{quote}"
+};
+
+const number = value => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+};
+const normalizeLevels = levels => (Array.isArray(levels) ? levels : [])
+  .map(x => [number(x?.[0]), number(x?.[1])])
+  .filter(x => x[0] > 0 && x[1] > 0);
+const pairParts = pair => pair.split("/");
+const customJson = async (url) => {
+  const response = await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12000)});
+  const data = await response.json().catch(()=>null);
+  if(!response.ok) throw new Error("HTTP "+response.status);
+  return data;
+};
+const findExchange = id => EXCHANGES.find(x=>x.id===id);
+
+function ccxtInstance(id,marketType){
+  const config=findExchange(id);
+  const exchangeId=config?.[marketType];
+  if(!exchangeId || !ccxt[exchangeId]) throw new Error("Публичный "+(marketType==="spot"?"Spot":"Perpetual")+" API не подключён.");
+  return new ccxt[exchangeId]({enableRateLimit:true,timeout:12000,options:{defaultType:marketType==="spot"?"spot":"swap"}});
+}
+
+async function fetchCcxt(id,marketType,base,quote){
+  const exchange=ccxtInstance(id,marketType);
+  try{
+    await exchange.loadMarkets();
+    const markets=Object.values(exchange.markets||{});
+    const market=markets.find(m=>m.base===base&&m.quote===quote&&(marketType==="spot"?m.spot===true:(m.swap===true&&m.settle===quote&&m.linear!==false)));
+    if(!market) throw new Error("Пара "+base+"/"+quote+" не найдена в "+(marketType==="spot"?"Spot":"USDT Perpetual")+" рынках.");
+    const symbol=market.symbol;
+    const [book,ticker,funding,fee]=await Promise.all([
+      exchange.fetchOrderBook(symbol,200),
+      exchange.fetchTicker(symbol).catch(()=>null),
+      marketType==="swap"&&exchange.has.fetchFundingRate?exchange.fetchFundingRate(symbol).catch(()=>null):Promise.resolve(null),
+      exchange.has.fetchTradingFee?exchange.fetchTradingFee(symbol).catch(()=>null):Promise.resolve(null)
     ]);
-    const spots = (spotData.market_pairs || []).filter(p => quoteSymbol(p) === "USDT" && symbolOf(p) === pair && !p.outlier_detected && !p.exclusions).map(cleanSpot).filter(p => valid(p.price));
-    const perps = (perpData.market_pairs || []).filter(p => quoteSymbol(p) === "USDT" && symbolOf(p, true) === pair && !p.outlier_detected && !p.exclusions).map(cleanPerp).filter(p => valid(p.price));
-    const results = [];
-    for (const buyId of ids) for (const sellId of ids) {
-      if (buyId === sellId) continue;
-      const buyMarkets = spots.filter(p => matches(p.slug, buyId));
-      const sellMarkets = perps.filter(p => matches(p.slug, sellId));
-      for (const spot of buyMarkets) for (const perp of sellMarkets) {
-        results.push({
-          pair, buyExchange: buyId, sellExchange: sellId,
-          buyExchangeName: spot.exchangeName, sellExchangeName: perp.exchangeName,
-          buyPrice: spot.price, sellPrice: perp.price, amount,
-          grossSpreadPct: (perp.price / spot.price - 1) * 100,
-          netSpreadPct: null,
-          buyVolume24hUsd: valid(spot.volume24hUsd) ? spot.volume24hUsd : null,
-          sellVolume24hUsd: valid(perp.volume24hUsd) ? perp.volume24hUsd : null,
-          fundingRatePct: perp.fundingRate === null ? null : perp.fundingRate * 100,
-          openInterestUsd: valid(perp.openInterest) ? perp.openInterest : null,
-          feesConfirmed: false, fundingConfirmed: perp.fundingRate !== null,
-          slippagePct: null, liquidityUsd: null,
-          buyUpdatedAt: spot.updatedAt, sellUpdatedAt: perp.updatedAt,
-          buyUrl: spot.marketUrl, sellUrl: null
-        });
-      }
-    }
-    results.sort((a,b) => b.grossSpreadPct - a.grossSpreadPct);
-    return res.status(200).json({
-      source: "CoinMarketCap", sourceUpdatedAt: new Date().toISOString(),
-      strategy: "Spot price vs USDT perpetual reference price",
-      pair, amount, exchanges: EXCHANGES.map(({id,name})=>({id,name})), results,
-      notice: "Сравниваются последние рыночные цены CoinMarketCap, а не исполнимые bid/ask. CMC не предоставляет здесь глубину стакана, пользовательские комиссии или проскальзывание. Чистая прибыль не рассчитывается."
-    });
-  } catch (error) {
-    return res.status(502).json({ error: error.message || "Не удалось получить рыночные данные CoinMarketCap." });
+    const taker=number(fee?.taker??market.taker);
+    return {
+      exchange:id,marketType,symbol,
+      bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),
+      last:number(ticker?.last),volume24hUsd:number(ticker?.quoteVolume),
+      fundingRate:marketType==="swap"?number(funding?.fundingRate??ticker?.info?.fundingRate??ticker?.info?.funding_rate):null,
+      takerFee:taker,
+      timestamp:book.timestamp||ticker?.timestamp||Date.now(),
+      marketUrl:EXCHANGE_LINKS[id]?.replaceAll("{base}",base).replaceAll("{quote}",quote)||null,
+      source:"exchange public API"
+    };
+  }finally{if(exchange.close)await exchange.close().catch(()=>{});}
+}
+
+async function fetchCustom(id,marketType,base,quote){
+  const compact=base+quote;
+  const underscored=base.toLowerCase()+"_"+quote.toLowerCase();
+  if(id==="ourbit"&&marketType==="spot"){
+    const d=await customJson("https://api.ourbit.com/api/v3/depth?symbol="+compact+"&limit=1000");
+    return {exchange:id,marketType,bids:normalizeLevels(d.bids),asks:normalizeLevels(d.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:d.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"Ourbit public Spot API"};
   }
+  if(id==="kcex"&&marketType==="spot"){
+    const [d,t,c]=await Promise.all([
+      customJson("https://api.kkcex.com/data/api/v1/getDepth?market="+underscored),
+      customJson("https://api.kkcex.com/data/api/v1/getTicker?market="+underscored),
+      customJson("https://api.kkcex.com/data/api/v1/getMarketConfig")
+    ]);
+    const cfg=c?.[underscored]||{};
+    return {exchange:id,marketType,bids:normalizeLevels(d.bids),asks:normalizeLevels(d.asks),last:number(t.price??d.last),volume24hUsd:number(t.moneyVol),fundingRate:null,takerFee:number(cfg.taker),timestamp:Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"KCEX public Spot API"};
+  }
+  if(id==="ju"&&marketType==="spot"){
+    const d=await customJson("https://api.jucoin.com/v1/spot/public/depth?symbol="+underscored+"&limit=1000");
+    const book=d?.data||d;
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Spot API"};
+  }
+  if(id==="ju"&&marketType==="swap"){
+    const d=await customJson("https://api.jucoin.com/v1/future-u/market/public/cg/orderbook?symbol="+base+"-"+quote+"&level=200");
+    const book=d?.data||d;
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Perpetual API"};
+  }
+  if(id==="edgex"&&marketType==="swap"){
+    throw new Error("edgeX: сначала требуется загрузить metadata контрактов и сопоставить contractId. Подключение стакана будет включено после проверки формата metadata.");
+  }
+  if(id==="levex") throw new Error("LeveX: официальный справочный центр сообщает, что публичный API пока не предоставляется.");
+  throw new Error("Для этого рынка публичный endpoint ещё не подключён.");
+}
+
+async function fetchMarket(id,marketType,base,quote){
+  const config=findExchange(id);
+  if(!config) throw new Error("Биржа не найдена.");
+  if(config.custom) return fetchCustom(id,marketType,base,quote);
+  return fetchCcxt(id,marketType,base,quote);
+}
+
+function calculateVwap(levels,notional){
+  let remaining=notional,quoteFilled=0,baseFilled=0;
+  for(const [price,qty] of levels){
+    if(remaining<=0)break;
+    const available=price*qty;
+    const used=Math.min(remaining,available);
+    const base=used/price;
+    quoteFilled+=used;baseFilled+=base;remaining-=used;
+  }
+  const filled=notional-remaining;
+  return {
+    vwap:baseFilled>0?quoteFilled/baseFilled:null,
+    filledUsd:filled,
+    baseFilled,
+    complete:remaining<=Math.max(0.01,notional*0.000001),
+    remainingUsd:Math.max(0,remaining),
+    bestPrice:levels[0]?.[0]??null,
+    slippagePct:baseFilled>0&&levels[0]?.[0]>0?((quoteFilled/baseFilled)/levels[0][0]-1)*100:null
+  };
+}
+
+function marketUrl(id,base,quote){
+  const template=EXCHANGE_LINKS[id];
+  return template?template.replaceAll("{base}",base).replaceAll("{quote}",quote):null;
+}
+
+export default async function handler(req,res){
+  if(req.method!=="GET")return res.status(405).json({error:"Method not allowed"});
+  const ids=[...new Set(String(req.query.exchanges||"").split(",").filter(Boolean))];
+  const pair=String(req.query.pair||"BTC/USDT").trim().toUpperCase();
+  const amount=Number(req.query.amount||1000);
+  if(ids.length<1||ids.length>4||ids.some(id=>!findExchange(id)))return res.status(400).json({error:"Выберите от 1 до 4 бирж из утверждённого списка."});
+  if(!/^[A-Z0-9]{2,20}\/USDT$/.test(pair)||!Number.isFinite(amount)||amount<=0||amount>10000000)return res.status(400).json({error:"Проверьте пару и сумму сделки в USDT."});
+  const [base,quote]=pairParts(pair);
+  const requests=[];
+  for(const id of ids)for(const marketType of ["spot","swap"])requests.push({id,marketType,promise:fetchMarket(id,marketType,base,quote)});
+  const settled=await Promise.allSettled(requests.map(x=>x.promise));
+  const markets={},errors=[];
+  settled.forEach((item,i)=>{
+    const reqItem=requests[i],key=reqItem.id+":"+reqItem.marketType;
+    if(item.status==="fulfilled")markets[key]=item.value;
+    else errors.push({exchange:reqItem.id,marketType:reqItem.marketType,message:item.reason?.message||"API error"});
+  });
+  const results=[];
+  for(const buyId of ids)for(const sellId of ids){
+    if(buyId===sellId)continue;
+    const spot=markets[buyId+":spot"],perp=markets[sellId+":swap"];
+    if(!spot||!perp)continue;
+    const buy=calculateVwap(spot.asks,amount);
+    const sell=calculateVwap(perp.bids,amount);
+    if(!buy.complete||!sell.complete||buy.vwap==null||sell.vwap==null)continue;
+    const grossPct=(sell.vwap/buy.vwap-1)*100;
+    const feesKnown=spot.takerFee!=null&&perp.takerFee!=null;
+    const feePct=feesKnown?(spot.takerFee+perp.takerFee)*100:null;
+    const fundingKnown=perp.fundingRate!=null;
+    const fundingPct=fundingKnown?perp.fundingRate*100:null;
+    const netPct=feesKnown&&fundingKnown?grossPct-feePct+fundingPct:null;
+    results.push({
+      pair,buyExchange:buyId,sellExchange:sellId,
+      buyPrice:buy.vwap,sellPrice:sell.vwap,
+      bestBuyPrice:buy.bestPrice,bestSellPrice:sell.bestPrice,
+      grossSpreadPct:grossPct,netSpreadPct:netPct,
+      amount,baseAmount:buy.baseFilled,
+      buyFeePct:spot.takerFee==null?null:spot.takerFee*100,
+      sellFeePct:perp.takerFee==null?null:perp.takerFee*100,
+      feeCostUsd:feesKnown?amount*(spot.takerFee+perp.takerFee):null,
+      fundingRatePct:fundingPct,
+      fundingPnlUsd:fundingKnown?amount*perp.fundingRate:null,
+      netProfitUsd:netPct==null?null:amount*netPct/100,
+      buyVolume24hUsd:spot.volume24hUsd,sellVolume24hUsd:perp.volume24hUsd,
+      buySlippagePct:buy.slippagePct,sellSlippagePct:sell.slippagePct,
+      slippagePct:buy.slippagePct!=null&&sell.slippagePct!=null?Math.abs(buy.slippagePct)+Math.abs(sell.slippagePct):null,
+      buyDepthUsd:buy.filledUsd,sellDepthUsd:sell.filledUsd,
+      liquidityUsd:Math.min(buy.filledUsd,sell.filledUsd),
+      buyExchangeName:findExchange(buyId).name,sellExchangeName:findExchange(sellId).name,
+      buyUpdatedAt:spot.timestamp,sellUpdatedAt:perp.timestamp,
+      buyUrl:marketUrl(buyId,base,quote),sellUrl:marketUrl(sellId,base,quote),
+      feesConfirmed:feesKnown,fundingConfirmed:fundingKnown,
+      vwapConfirmed:true,depthConfirmed:true
+    });
+  }
+  results.sort((a,b)=>(b.netProfitUsd??-Infinity)-(a.netProfitUsd??-Infinity));
+  return res.status(200).json({
+    source:"Public exchange APIs",pair,amount,results,errors,
+    exchanges:EXCHANGES.map(({id,name})=>({id,name})),
+    notice:"Используются реальные публичные стаканы. Чистая доходность рассчитывается только при наличии комиссий и Funding Rate с обеих сторон. Если данных нет, значение остаётся пустым."
+  });
 }
