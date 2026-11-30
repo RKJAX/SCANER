@@ -46,6 +46,7 @@ const EXCHANGE_LINKS = {
 };
 
 const number = value => {
+  if(value===null||value===undefined||value==="")return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 };
@@ -57,6 +58,7 @@ const customJson = async (url) => {
   const response = await fetch(url,{headers:{accept:"application/json"},signal:AbortSignal.timeout(12000)});
   const data = await response.json().catch(()=>null);
   if(!response.ok) throw new Error("HTTP "+response.status);
+  if(data?.code!=null&&!["200","0","SUCCESS"].includes(String(data.code).toUpperCase()))throw new Error(data.msg||data.info||data.message||"Биржа вернула ошибку публичного API.");
   return data;
 };
 const findExchange = id => EXCHANGES.find(x=>x.id===id);
@@ -175,8 +177,9 @@ async function fetchCustom(id,marketType,base,quote){
 async function fetchMarket(id,marketType,base,quote){
   const config=findExchange(id);
   if(!config) throw new Error("Биржа не найдена.");
-  if(config.custom) return fetchCustom(id,marketType,base,quote);
-  return fetchCcxt(id,marketType,base,quote);
+  const market=config.custom?await fetchCustom(id,marketType,base,quote):await fetchCcxt(id,marketType,base,quote);
+  if(!market.bids?.length||!market.asks?.length)throw new Error("Публичный API не вернул полноценный стакан для этой пары.");
+  return market;
 }
 
 function bookDepthUsd(levels){return levels.reduce((sum,[price,qty])=>sum+price*qty,0);}
