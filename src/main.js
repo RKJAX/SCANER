@@ -52,7 +52,7 @@ function renderFeed(){
         <label class="field"><span>Сумма сделки (USDT)</span><input class="field-control" id="amount" type="number" min="1" step="100" value="${esc(state.amount)}" /></label>
       </div>
       <div class="exchange-picker" id="exchange-picker" hidden>${exchanges.map(([id,name])=>`<label><input type="checkbox" value="${id}" ${state.selected.includes(id)?"checked":""}><span>${name}</span><small>Рынки CoinMarketCap</small></label>`).join("")}</div>
-      <div class="panel-actions"><span class="field-hint">Расчёт по глубине стакана, комиссиям и Funding Rate</span><button class="primary-btn" id="scan" ${state.loading?"disabled":""}>${state.loading?"Сканирование…":"⌁  Сканировать"}</button></div>
+      <div class="panel-actions"><span class="field-hint">Сравнение последних цен CoinMarketCap. Сумма сделки пока не участвует в расчёте.</span><button class="primary-btn" id="scan" ${state.loading?"disabled":""}>${state.loading?"Сканирование…":"⌁  Сканировать"}</button></div>
     </section>
     <section class="results-section"><div class="section-heading"><div><h2>Возможности</h2><span class="count-pill">${state.results.length}</span></div><button class="filter-link" data-view="filters">Фильтры ↗</button></div>
       ${state.errors.length?'<div class="warning-note">'+state.errors.map(e=>esc(label(e.buyExchange)+" → "+label(e.sellExchange)+": "+e.message)).join("<br>")+"</div>":""}
