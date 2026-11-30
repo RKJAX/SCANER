@@ -24,25 +24,26 @@ const EXCHANGES = [
 ];
 
 const EXCHANGE_LINKS = {
-  binance:"https://www.binance.com/en/trade/{base}_{quote}?type=spot",
-  bybit:"https://www.bybit.com/trade/spot/{base}/{quote}",
-  okx:"https://www.okx.com/trade-spot/{base}-{quote}",
-  bitget:"https://www.bitget.com/spot/{base}{quote}",
-  gateio:"https://www.gate.com/trade/{base}_{quote}",
-  bingx:"https://bingx.com/en/spot/{base}-{quote}",
-  htx:"https://www.htx.com/en-us/trade/{base}_{quote}?type=spot",
-  kucoin:"https://www.kucoin.com/trade/{base}-{quote}",
-  mexc:"https://www.mexc.com/exchange/{base}_{quote}",
-  hyperliquid:"https://app.hyperliquid.xyz/trade/{base}",
-  bitmart:"https://www.bitmart.com/trade/en-US?symbol={base}_{quote}",
-  xt:"https://www.xt.com/en/trade/{base}_{quote}",
-  ourbit:"https://www.ourbit.com/exchange/{base}_{quote}",
-  kcex:"https://www.kcex.com/exchange/{base}_{quote}",
-  ju:"https://www.ju.com/trade/{base}_{quote}",
-  edgex:"https://app.edgex.exchange/",
-  aster:"https://www.asterdex.com/en/trade/{base}USDT",
-  kraken:"https://pro.kraken.com/app/trade/{base}-{quote}",
-  coinbase:"https://www.coinbase.com/advanced-trade/spot/{base}-{quote}"
+  binance:{spot:"https://www.binance.com/en/trade/{base}_{quote}?type=spot",swap:"https://www.binance.com/en/futures/{base}{quote}"},
+  bybit:{spot:"https://www.bybit.com/trade/spot/{base}/{quote}",swap:"https://www.bybit.com/trade/usdt/{base}{quote}"},
+  okx:{spot:"https://www.okx.com/trade-spot/{base}-{quote}",swap:"https://www.okx.com/trade-swap/{base}-{quote}-SWAP"},
+  bitget:{spot:"https://www.bitget.com/spot/{base}{quote}",swap:"https://www.bitget.com/futures/usdt/{base}{quote}"},
+  gateio:{spot:"https://www.gate.com/trade/{base}_{quote}",swap:"https://www.gate.com/futures/USDT/{base}_{quote}"},
+  bingx:{spot:"https://bingx.com/en/spot/{base}-{quote}",swap:"https://bingx.com/en-us/perpetual/{base}-{quote}"},
+  htx:{spot:"https://www.htx.com/en-us/trade/{base}_{quote}?type=spot",swap:"https://www.htx.com/en-us/futures/linear_swap/exchange#contract_code={base}-{quote}"},
+  kucoin:{spot:"https://www.kucoin.com/trade/{base}-{quote}",swap:"https://www.kucoin.com/futures/trade/{base}{quote}M"},
+  mexc:{spot:"https://www.mexc.com/exchange/{base}_{quote}",swap:"https://www.mexc.com/futures/{base}_{quote}"},
+  hyperliquid:{spot:null,swap:"https://app.hyperliquid.xyz/trade/{base}"},
+  bitmart:{spot:"https://www.bitmart.com/trade/en-US?symbol={base}_{quote}",swap:"https://www.bitmart.com/futures/en-US?symbol={base}{quote}"},
+  xt:{spot:"https://www.xt.com/en/trade/{base}_{quote}",swap:"https://www.xt.com/en/futures/trade/{base}_{quote}"},
+  ourbit:{spot:"https://www.ourbit.com/exchange/{base}_{quote}",swap:null},
+  kcex:{spot:"https://www.kcex.com/exchange/{base}_{quote}",swap:null},
+  ju:{spot:"https://www.ju.com/trade/{base}_{quote}",swap:"https://www.ju.com/futures/trade/{base}_{quote}"},
+  levex:{spot:null,swap:null},
+  edgex:{spot:null,swap:"https://app.edgex.exchange/"},
+  aster:{spot:"https://www.asterdex.com/en/trade/{base}USDT",swap:"https://www.asterdex.com/en/trade/{base}USDT"},
+  kraken:{spot:"https://pro.kraken.com/app/trade/{base}-{quote}",swap:null},
+  coinbase:{spot:"https://www.coinbase.com/advanced-trade/spot/{base}-{quote}",swap:"https://international.coinbase.com/trade/{base}-{quote}"}
 };
 
 const number = value => {
@@ -92,7 +93,7 @@ async function fetchCcxt(id,marketType,base,quote){
       fundingRate:marketType==="swap"?number(funding?.fundingRate??ticker?.info?.fundingRate??ticker?.info?.funding_rate):null,
       takerFee:taker,
       timestamp:book.timestamp||ticker?.timestamp||Date.now(),
-      marketUrl:EXCHANGE_LINKS[id]?.replaceAll("{base}",base).replaceAll("{quote}",quote)||null,
+      marketUrl:marketUrl(id,base,quote,marketType),
       source:"exchange public API"
     };
   }finally{if(exchange.close)await exchange.close().catch(()=>{});}
@@ -110,7 +111,7 @@ async function fetchCustom(id,marketType,base,quote){
     ]);
     const book=d?.data||d, ticker=t?.data||t;
     const symbolInfo=(Array.isArray(symbols?.data)?symbols.data:[]).find(x=>String(x.symbol).toUpperCase()===symbol);
-    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.last),volume24hUsd:number(ticker.amount),fundingRate:null,takerFee:number(symbolInfo?.taker_fee_rate),timestamp:number(book.timestamp)||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"Ourbit public Spot API"};
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.last),volume24hUsd:number(ticker.amount),fundingRate:null,takerFee:number(symbolInfo?.taker_fee_rate),timestamp:number(book.timestamp)||Date.now(),marketUrl:marketUrl(id,base,quote,marketType),source:"Ourbit public Spot API"};
   }
   if(id==="ourbit"&&marketType==="swap")throw new Error("Ourbit: в опубликованной документации подтверждён публичный Spot API; публичный USDT-M Perpetual endpoint не подтверждён.");
   if(id==="kcex"&&marketType==="swap")throw new Error("KCEX: в опубликованной документации подтверждён публичный Spot API; публичный USDT-M Perpetual endpoint не подтверждён.");
@@ -122,7 +123,7 @@ async function fetchCustom(id,marketType,base,quote){
       customJson("https://api.kkcex.com/data/api/v1/getMarketConfig")
     ]);
     const cfg=c?.[underscored]||{};
-    return {exchange:id,marketType,bids:normalizeLevels(d.bids),asks:normalizeLevels(d.asks),last:number(t.price??d.last),volume24hUsd:number(t.moneyVol),fundingRate:null,takerFee:number(cfg.taker),timestamp:Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"KCEX public Spot API"};
+    return {exchange:id,marketType,bids:normalizeLevels(d.bids),asks:normalizeLevels(d.asks),last:number(t.price??d.last),volume24hUsd:number(t.moneyVol),fundingRate:null,takerFee:number(cfg.taker),timestamp:Date.now(),marketUrl:marketUrl(id,base,quote,marketType),source:"KCEX public Spot API"};
   }
   if(id==="ju"&&marketType==="spot"){
     const [d,t]=await Promise.all([
@@ -131,7 +132,7 @@ async function fetchCustom(id,marketType,base,quote){
     ]);
     const book=d?.data||d;
     const ticker=Array.isArray(t?.data)?t.data[0]:(t?.data||t);
-    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.c),volume24hUsd:number(ticker.v),fundingRate:null,takerFee:null,timestamp:book.timestamp||ticker.t||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Spot API"};
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.c),volume24hUsd:number(ticker.v),fundingRate:null,takerFee:null,timestamp:book.timestamp||ticker.t||Date.now(),marketUrl:marketUrl(id,base,quote,marketType),source:"JU public Spot API"};
   }
   if(id==="ju"&&marketType==="swap"){
     const [contracts,depth]=await Promise.all([
@@ -143,7 +144,7 @@ async function fetchCustom(id,marketType,base,quote){
     if(!contract)throw new Error("JU: USDT-M Perpetual контракт "+pair+" не найден.");
     const book=depth?.data||depth;
     const funding=number(contract.funding_rate??contract.next_funding_rate);
-    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(contract.last_price),volume24hUsd:number(contract.target_volume),fundingRate:funding==null?null:funding/100,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Perpetual API"};
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(contract.last_price),volume24hUsd:number(contract.target_volume),fundingRate:funding==null?null:funding/100,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:marketUrl(id,base,quote,marketType),source:"JU public Perpetual API"};
   }
   if(id==="edgex"&&marketType==="swap"){
     const root="https://edgex-prod-v2.edgex.exchange";
@@ -168,7 +169,7 @@ async function fetchCustom(id,marketType,base,quote){
     const fundingRecord=Array.isArray(fundingPayload)?fundingPayload[0]:fundingPayload;
     const tickerPayload=ticker?.data;
     const tickerRecord=Array.isArray(tickerPayload)?tickerPayload[0]:tickerPayload;
-    return {exchange:id,marketType,bids:normalizeLevels(book?.bids),asks:normalizeLevels(book?.asks),last:number(tickerRecord?.lastPrice??tickerRecord?.last_price),volume24hUsd:number(tickerRecord?.quoteVolume??tickerRecord?.volume24h??tickerRecord?.turnover24h??tickerRecord?.volume24hUsd),fundingRate:number(fundingRecord?.fundingRate??fundingRecord?.funding_rate),takerFee:number(contract.takerFee??contract.taker_fee),timestamp:number(depth?.responseTime)||Date.now(),marketUrl:EXCHANGE_LINKS[id],source:"edgeX public Perpetual API"};
+    return {exchange:id,marketType,bids:normalizeLevels(book?.bids),asks:normalizeLevels(book?.asks),last:number(tickerRecord?.lastPrice??tickerRecord?.last_price),volume24hUsd:number(tickerRecord?.quoteVolume??tickerRecord?.volume24h??tickerRecord?.turnover24h??tickerRecord?.volume24hUsd),fundingRate:number(fundingRecord?.fundingRate??fundingRecord?.funding_rate),takerFee:number(contract.takerFee??contract.taker_fee),timestamp:number(depth?.responseTime)||Date.now(),marketUrl:marketUrl(id,base,quote,marketType),source:"edgeX public Perpetual API"};
   }
   if(id==="levex") throw new Error("LeveX: официальный справочный центр сообщает, что публичный API пока не предоставляется.");
   throw new Error("Для этого рынка публичный endpoint ещё не подключён.");
@@ -204,8 +205,8 @@ function calculateVwap(levels,notional){
   };
 }
 
-function marketUrl(id,base,quote){
-  const template=EXCHANGE_LINKS[id];
+function marketUrl(id,base,quote,marketType){
+  const template=EXCHANGE_LINKS[id]?.[marketType];
   return template?template.replaceAll("{base}",base).replaceAll("{quote}",quote):null;
 }
 
@@ -260,7 +261,7 @@ export default async function handler(req,res){
       buyFilledUsd:buy.filledUsd,sellFilledUsd:sell.filledUsd,
       buyExchangeName:findExchange(buyId).name,sellExchangeName:findExchange(sellId).name,
       buyUpdatedAt:spot.timestamp,sellUpdatedAt:perp.timestamp,
-      buyUrl:marketUrl(buyId,base,quote),sellUrl:marketUrl(sellId,base,quote),
+      buyUrl:marketUrl(buyId,base,quote,"spot"),sellUrl:marketUrl(sellId,base,quote,"swap"),
       feesConfirmed:feesKnown,fundingConfirmed:fundingKnown,
       vwapConfirmed:true,depthConfirmed:true
     });
