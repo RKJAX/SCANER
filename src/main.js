@@ -7,7 +7,7 @@ const exchanges = [
   ["ourbit","Ourbit"],["kcex","KCEX"],["ju","Ju.com"],["levex","LeveX"],
   ["edgex","edgeX"],["aster","ASTER"],["kraken","Kraken"],["coinbase","Coinbase"]
 ];
-const state = { selected: ["binance","bybit"], pair: "BTC/USDT", amount: "1000", results: [], errors: [], loading: false, view: "feed", selectedResult: null, minSpread: "0", minLiquidity: "0", maxSlippage: "1" };
+const state = { selected: ["binance","bybit"], pair: "BTC/USDT", amount: "1000", results: [], errors: [], loading: false, view: "feed", selectedResult: null, minSpread: "0", minLiquidity: "0", minVolume24h: "1000000", maxSlippage: "1" };
 const $ = (s) => document.querySelector(s);
 const fmt = (v, d=4) => v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString("ru-RU",{maximumFractionDigits:d});
 const pct = (v) => v == null ? "—" : (Number(v)>0?"+":"")+fmt(v,4)+"%";
@@ -38,7 +38,7 @@ function renderFeed(){
       <div class="card-top"><div><span class="pair-name">${esc(r.pair)}</span><span class="strategy-tag">SPOT / PERP</span></div><span class="live-tag"><i></i> LIVE</span></div>
       <div class="route"><span class="exchange-logo">${esc(label(r.buyExchange).slice(0,2))}</span><span>${esc(label(r.buyExchange))}</span><b>BUY SPOT</b><span class="route-arrow">→</span><span class="exchange-logo alt">${esc(label(r.sellExchange).slice(0,2))}</span><span>${esc(label(r.sellExchange))}</span><b>SELL PERP</b></div>
       <div class="yield-row"><div><small>ВАЛОВОЙ СПРЕД</small><strong class="yield-number">${pct(r.grossSpreadPct)}</strong></div><div><small>ЧИСТАЯ ДОХОДНОСТЬ</small><strong class="net-number">${r.netSpreadPct==null?"Нет данных":pct(r.netSpreadPct)}</strong></div></div>
-      <div class="data-row"><span>Комиссии <b>${r.feesConfirmed?pct((r.buyFeePct||0)+(r.sellFeePct||0)):'нет данных'}</b></span><span>Funding <b>${pct(r.fundingRatePct)}</b></span><span>Проскальзывание <b>${pct(r.slippagePct)}</b></span><span>Глубина <b>${fmt(r.liquidityUsd,0)}</b></span></div>
+      <div class="data-row"><span>Комиссии <b>${r.feesConfirmed?pct((r.buyFeePct||0)+(r.sellFeePct||0)):'нет данных'}</b></span><span>Funding <b>${pct(r.fundingRatePct)}</b></span><span>Проскальзывание <b>${pct(r.slippagePct)}</b></span><span>Глубина <b>${fmt(r.liquidityUsd,0)}</b></span><span>24ч Spot <b>${fmt(r.buyVolume24hUsd,0)}</b></span><span>24ч Perp <b>${fmt(r.sellVolume24hUsd,0)}</b></span></div>
       <div class="card-bottom"><span>VWAP покупки <b>${fmt(r.buyPrice,6)}</b></span><span>VWAP продажи <b>${fmt(r.sellPrice,6)}</b></span><span><a href="${esc(r.buyUrl||"#")}" ${r.buyUrl?'target="_blank" rel="noopener"':"aria-disabled=\"true\""}>Spot</a> · <a href="${esc(r.sellUrl||"#")}" ${r.sellUrl?'target="_blank" rel="noopener"':"aria-disabled=\"true\""}>Perpetual</a></span><button class="details-btn" data-result="${i}">Подробнее <span>↗</span></button></div>
     </article>`).join("") : `<div class="empty-state"><div class="empty-symbol">⌁</div><strong>${state.loading?"Получаем данные бирж":"Нет подтверждённых возможностей"}</strong><span>${state.loading?"Запрашиваем реальные стаканы Spot и USDT Perpetual выбранных бирж.":"Выберите биржи, торговую пару и сумму. Отображаются только подтверждённые данные публичных API."}</span></div>`;
   shell(`
@@ -82,12 +82,13 @@ function renderFilters(){
     <section class="filter-panel advanced">
       <label class="range-field"><span>Минимальный валовой спред (%) <b id="spread-val">${state.minSpread}%</b></span><input id="min-spread" type="range" min="0" max="5" step=".05" value="${state.minSpread}"></label>
       <label class="range-field"><span>Минимальный объём торгов за 24 часа ($) <b id="liq-val">${state.minLiquidity}</b></span><input id="min-liq" type="range" min="0" max="1000000000" step="1000000" value="${state.minLiquidity}"></label>
+      <label class="range-field"><span>Минимальный объём торгов за 24 часа ($) <b id="volume-val">${fmt(state.minVolume24h,0)}</b></span><input id="min-volume" type="range" min="0" max="1000000000" step="1000000" value="${state.minVolume24h}"></label>
       <label class="range-field"><span>Максимальное проскальзывание (%) <b id="slip-val">${state.maxSlippage}%</b></span><input id="max-slip" type="range" min=".05" max="2" step=".05" value="${state.maxSlippage}"></label>
       <button class="primary-btn full" id="apply-filters">Применить фильтры</button>
     </section>`);
   const bind=(id,key,out,suffix="")=>$("#"+id).oninput=e=>{state[key]=e.target.value;$("#"+out).textContent=e.target.value+suffix;};
-  bind("min-spread","minSpread","spread-val","%");bind("min-liq","minLiquidity","liq-val");bind("max-slip","maxSlippage","slip-val","%");
-  $("#apply-filters").onclick=()=>{state.results=state.results.filter(r=>r.grossSpreadPct>=Number(state.minSpread)&&r.liquidityUsd>=Number(state.minLiquidity)&&r.slippagePct!=null&&r.slippagePct<=Number(state.maxSlippage));state.view="feed";render();};
+  bind("min-spread","minSpread","spread-val","%");bind("min-liq","minLiquidity","liq-val");bind("min-volume","minVolume24h","volume-val");bind("max-slip","maxSlippage","slip-val","%");
+  $("#apply-filters").onclick=()=>{state.results=state.results.filter(r=>r.grossSpreadPct>=Number(state.minSpread)&&r.liquidityUsd>=Number(state.minLiquidity)&&Math.min(r.buyVolume24hUsd||0,r.sellVolume24hUsd||0)>=Number(state.minVolume24h)&&r.slippagePct!=null&&r.slippagePct<=Number(state.maxSlippage));state.view="feed";render();};
 }
 function render(){if(state.view==="details")return renderDetails();if(state.view==="filters")return renderFilters();renderFeed();}
 async function scan(){
