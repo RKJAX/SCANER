@@ -172,6 +172,7 @@ async function fetchMarket(id,marketType,base,quote){
   return fetchCcxt(id,marketType,base,quote);
 }
 
+function bookDepthUsd(levels){return levels.reduce((sum,[price,qty])=>sum+price*qty,0);}
 function calculateVwap(levels,notional){
   let remaining=notional,quoteFilled=0,baseFilled=0;
   for(const [price,qty] of levels){
@@ -244,8 +245,9 @@ export default async function handler(req,res){
       buyVolume24hUsd:spot.volume24hUsd,sellVolume24hUsd:perp.volume24hUsd,
       buySlippagePct:buy.slippagePct,sellSlippagePct:sell.slippagePct,
       slippagePct:buy.slippagePct!=null&&sell.slippagePct!=null?Math.abs(buy.slippagePct)+Math.abs(sell.slippagePct):null,
-      buyDepthUsd:buy.filledUsd,sellDepthUsd:sell.filledUsd,
-      liquidityUsd:Math.min(buy.filledUsd,sell.filledUsd),
+      buyDepthUsd:bookDepthUsd(spot.asks),sellDepthUsd:bookDepthUsd(perp.bids),
+      liquidityUsd:Math.min(bookDepthUsd(spot.asks),bookDepthUsd(perp.bids)),
+      buyFilledUsd:buy.filledUsd,sellFilledUsd:sell.filledUsd,
       buyExchangeName:findExchange(buyId).name,sellExchangeName:findExchange(sellId).name,
       buyUpdatedAt:spot.timestamp,sellUpdatedAt:perp.timestamp,
       buyUrl:marketUrl(buyId,base,quote),sellUrl:marketUrl(sellId,base,quote),
