@@ -237,7 +237,7 @@ export default async function handler(req,res){
     if(!buy.complete||!sell.complete||buy.vwap==null||sell.vwap==null)continue;
     const grossPct=(sell.vwap/buy.vwap-1)*100;
     const feesKnown=spot.takerFee!=null&&perp.takerFee!=null;
-    const feePct=feesKnown?(spot.takerFee+perp.takerFee)*100:null;
+    const feePct=feesKnown?(spot.takerFee+perp.takerFee)*200:null;
     const fundingKnown=perp.fundingRate!=null;
     const fundingPct=fundingKnown?perp.fundingRate*100:null;
     const netPct=feesKnown&&fundingKnown?grossPct-feePct+fundingPct:null;
@@ -249,7 +249,8 @@ export default async function handler(req,res){
       amount,baseAmount:buy.baseFilled,
       buyFeePct:spot.takerFee==null?null:spot.takerFee*100,
       sellFeePct:perp.takerFee==null?null:perp.takerFee*100,
-      feeCostUsd:feesKnown?amount*(spot.takerFee+perp.takerFee):null,
+      roundTripFeePct:feePct,
+      feeCostUsd:feesKnown?amount*(spot.takerFee+perp.takerFee)*2:null,
       fundingRatePct:fundingPct,
       fundingPnlUsd:fundingKnown?amount*perp.fundingRate:null,
       netProfitUsd:netPct==null?null:amount*netPct/100,
