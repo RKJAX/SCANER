@@ -1,132 +1,149 @@
-import ccxt from "ccxt";
-
 const EXCHANGES = [
-  { id: "binance", name: "Binance" }, { id: "bybit", name: "Bybit" },
-  { id: "okx", name: "OKX" }, { id: "bitget", name: "Bitget" },
-  { id: "gateio", name: "Gate.io" }, { id: "bingx", name: "BingX" },
-  { id: "htx", name: "HTX" }, { id: "kucoin", name: "KuCoin" },
-  { id: "mexc", name: "MEXC" }, { id: "hyperliquid", name: "Hyperliquid" },
-  { id: "bitmart", name: "BitMart" }, { id: "xt", name: "XT.com" },
-  { id: "ourbit", name: "Ourbit" }, { id: "kcex", name: "KCEX" },
-  { id: "ju", name: "Ju.com" }, { id: "levex", name: "LeveX" },
-  { id: "edgex", name: "edgeX" }, { id: "aster", name: "ASTER" },
-  { id: "kraken", name: "Kraken" }, { id: "coinbase", name: "Coinbase" }
+  { id: "binance", name: "Binance", slugs: ["binance"] },
+  { id: "bybit", name: "Bybit", slugs: ["bybit"] },
+  { id: "okx", name: "OKX", slugs: ["okx"] },
+  { id: "bitget", name: "Bitget", slugs: ["bitget"] },
+  { id: "gateio", name: "Gate.io", slugs: ["gate-io", "gateio"] },
+  { id: "bingx", name: "BingX", slugs: ["bingx"] },
+  { id: "htx", name: "HTX", slugs: ["htx"] },
+  { id: "kucoin", name: "KuCoin", slugs: ["kucoin"] },
+  { id: "mexc", name: "MEXC", slugs: ["mexc"] },
+  { id: "hyperliquid", name: "Hyperliquid", slugs: ["hyperliquid"] },
+  { id: "bitmart", name: "BitMart", slugs: ["bitmart"] },
+  { id: "xt", name: "XT.com", slugs: ["xt-com", "xt"] },
+  { id: "ourbit", name: "Ourbit", slugs: ["ourbit"] },
+  { id: "kcex", name: "KCEX", slugs: ["kcex"] },
+  { id: "ju", name: "Ju.com", slugs: ["ju-com", "ju"] },
+  { id: "levex", name: "LeveX", slugs: ["levex"] },
+  { id: "edgex", name: "edgeX", slugs: ["edgex"] },
+  { id: "aster", name: "ASTER", slugs: ["aster"] },
+  { id: "kraken", name: "Kraken", slugs: ["kraken"] },
+  { id: "coinbase", name: "Coinbase", slugs: ["coinbase-exchange", "coinbase"] }
 ];
-const instances = new Map();
+const API = "https://pro-api.coinmarketcap.com";
+const key = () => process.env.CMC_API_KEY;
 
-function getExchange(id) {
-  if (!ccxt.exchanges.includes(id)) throw new Error("Адаптер CCXT для этой биржи пока отсутствует.");
-  if (!instances.has(id)) {
-    const Ctor = ccxt[id];
-    instances.set(id, new Ctor({ enableRateLimit: true, timeout: 12000 }));
+async function cmc(path, params) {
+  if (!key()) throw new Error("CMC_API_KEY не настроен. Для реальных рыночных пар нужен ключ CoinMarketCap API.");
+  const url = new URL(path, API);
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
+  const response = await fetch(url, {
+    headers: { "X-CMC_PRO_API_KEY": key(), Accept: "application/json" },
+    signal: AbortSignal.timeout(15000)
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || body.status?.error_code) {
+    const message = body.status?.error_message || `CoinMarketCap API HTTP ${response.status}`;
+    if (response.status === 403) throw new Error("CoinMarketCap отклонил запрос. Endpoint Spot Market Pairs доступен на тарифах Growth и выше.");
+    if (response.status === 429) throw new Error("Превышен лимит запросов CoinMarketCap.");
+    throw new Error(message);
   }
-  return instances.get(id);
+  return body.data;
 }
-const num = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
-function buyForQuote(asks, quoteAmount) {
-  let remaining = quoteAmount, base = 0, quote = 0;
-  for (const [price, qty] of asks || []) {
-    const takeQuote = Math.min(remaining, price * qty);
-    if (price <= 0 || qty <= 0) continue;
-    const takeBase = takeQuote / price;
-    base += takeBase; quote += takeQuote; remaining -= takeQuote;
-    if (remaining <= 1e-8) break;
-  }
-  return remaining > Math.max(0.01, quoteAmount * 0.0001) || base === 0 ? null : { base, quote, vwap: quote / base };
+function exchangeConfig(id) { return EXCHANGES.find(x => x.id === id); }
+function matchesExchange(record, selectedId, derivative = false) {
+  const config = exchangeConfig(selectedId);
+  const slug = derivative ? record.exchange?.exchange_slug : record.exchange?.slug;
+  return Boolean(config && config.slugs.includes(String(slug || "").toLowerCase()));
 }
-function sellBase(bids, baseAmount) {
-  let remaining = baseAmount, quote = 0, base = 0;
-  for (const [price, qty] of bids || []) {
-    const take = Math.min(remaining, qty);
-    if (price <= 0 || qty <= 0) continue;
-    quote += take * price; base += take; remaining -= take;
-    if (remaining <= 1e-10) break;
-  }
-  return remaining > Math.max(1e-8, baseAmount * 0.0001) || base === 0 ? null : { base, quote, vwap: quote / base };
+function marketSymbol(record, derivative = false) {
+  const value = derivative ? record.market_pair_symbol : record.market_pair;
+  return String(value || "").toUpperCase().replace(/\\s/g, "");
 }
-async function safeMarkets(exchange) {
-  await exchange.loadMarkets();
-  return exchange.markets;
+function quoteSymbol(record) {
+  return String(record.market_pair_quote?.symbol || record.market_pair_quote?.currency_symbol || "").toUpperCase();
 }
-function marketFor(markets, symbol, type) {
-  return Object.values(markets).find(m => m.symbol === symbol && m.active !== false && (type === "spot" ? m.spot : m.swap && m.linear && m.quote === "USDT" && m.settle === "USDT"));
-}
-async function fetchLeg(exchange, market, side) {
-  const book = await exchange.fetchOrderBook(market.symbol, 20);
-  if (!book?.bids?.length || !book?.asks?.length) throw new Error("Пустой стакан.");
-  return { book, side };
-}
-async function scanRoute(buyEx, sellEx, pair, amount) {
-  const [buyMarkets, sellMarkets] = await Promise.all([safeMarkets(buyEx), safeMarkets(sellEx)]);
-  const spot = marketFor(buyMarkets, pair, "spot");
-  const perp = marketFor(sellMarkets, pair, "swap");
-  if (!spot || !perp) return null;
-  const [buy, sell] = await Promise.all([
-    fetchLeg(buyEx, spot, "buy"),
-    fetchLeg(sellEx, perp, "sell")
-  ]);
-  const purchase = buyForQuote(buy.book.asks, amount);
-  if (!purchase) return null;
-  const sale = sellBase(sell.book.bids, purchase.base);
-  if (!sale) return null;
-  const buyFee = num(spot.taker);
-  const sellFee = num(perp.taker);
-  if (buyFee === null || sellFee === null) return {
-    pair, buyExchange: buyEx.id, sellExchange: sellEx.id,
-    buyPrice: purchase.vwap, sellPrice: sale.vwap, amount,
-    grossSpreadPct: (sale.vwap / purchase.vwap - 1) * 100,
-    netSpreadPct: null, feesConfirmed: false, fundingRate: null,
-    status: "Нет подтверждённых комиссий"
-  };
-  const funding = typeof sellEx.fetchFundingRate === "function"
-    ? await sellEx.fetchFundingRate(perp.symbol).catch(() => null) : null;
-  const fundingRate = num(funding?.fundingRate);
-  const gross = (sale.vwap / purchase.vwap - 1) * 100;
-  const feePct = (buyFee + sellFee) * 100;
-  const fundingPct = fundingRate === null ? null : fundingRate * 100;
-  const net = fundingPct === null ? null : gross - feePct + fundingPct;
+function cleanSpot(record) {
+  const q = record.quote?.USD || record.quote?.exchange_reported || {};
   return {
-    pair, buyExchange: buyEx.id, sellExchange: sellEx.id,
-    buyPrice: purchase.vwap, sellPrice: sale.vwap, amount,
-    baseAmount: purchase.base, grossSpreadPct: gross,
-    buyFeePct: buyFee * 100, sellFeePct: sellFee * 100,
-    fundingRatePct: fundingPct, netSpreadPct: net,
-    feesConfirmed: true, fundingConfirmed: fundingRate !== null,
-    updatedAt: new Date().toISOString(),
-    buyUrl: buyEx.urls?.www || null, sellUrl: sellEx.urls?.www || null
+    exchangeName: record.exchange?.name || "—",
+    exchangeSlug: record.exchange?.slug || "",
+    pair: marketSymbol(record),
+    price: Number(q.price),
+    volume24hUsd: Number(q.volume_24h ?? q.volume_24h_quote),
+    updatedAt: q.last_updated || null,
+    marketUrl: record.market_url || null,
+    outlier: Boolean(record.outlier_detected)
   };
 }
+function cleanPerp(record) {
+  const q = (record.quotes || []).find(x => x.convert_symbol === "USD") || record.quotes?.[0] || {};
+  const reported = (record.exchange_reported_quotes || []).find(x => x.convert_symbol === "USD") || record.exchange_reported_quotes?.[0] || {};
+  return {
+    exchangeName: record.exchange?.exchange_name || "—",
+    exchangeSlug: record.exchange?.exchange_slug || "",
+    pair: marketSymbol(record, true),
+    price: Number(q.price ?? reported.price),
+    volume24hUsd: Number(q.volume_24h ?? reported.volume_24h_quote),
+    fundingRate: Number.isFinite(Number(reported.funding_rate)) ? Number(reported.funding_rate) : null,
+    openInterest: Number(q.open_interest ?? reported.open_interest),
+    updatedAt: reported.last_updated || q.last_updated || null
+  };
+}
+function validNumber(n) { return Number.isFinite(n) && n > 0; }
+
 export default async function handler(req, res) {
   if (req.method !== "GET") return res.status(405).json({ error: "Method not allowed" });
   const ids = String(req.query.exchanges || "").split(",").filter(Boolean);
   const pair = String(req.query.pair || "BTC/USDT").trim().toUpperCase();
   const amount = Number(req.query.amount || 1000);
-  if (ids.length < 1 || ids.length > 4 || ids.some(id => !EXCHANGES.some(e => e.id === id))) {
+  if (ids.length < 1 || ids.length > 4 || ids.some(id => !exchangeConfig(id))) {
     return res.status(400).json({ error: "Выберите от 1 до 4 бирж из списка." });
   }
-  if (!/^[A-Z0-9]{2,20}\/USDT$/.test(pair) || !Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+  if (!/^[A-Z0-9]{2,20}\\/USDT$/.test(pair) || !Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
     return res.status(400).json({ error: "Проверьте торговую пару и сумму сделки в USDT." });
   }
-  const results = [], errors = [];
-  for (const buyId of ids) for (const sellId of ids) {
-    if (buyId === sellId) continue;
-    try {
-      const buyEx = getExchange(buyId), sellEx = getExchange(sellId);
-      const result = await scanRoute(buyEx, sellEx, pair, amount);
-      if (result) results.push(result);
-    } catch (error) {
-      errors.push({ buyExchange: buyId, sellExchange: sellId, message: error.message || "Ошибка получения данных." });
+  const symbol = pair.split("/")[0];
+  try {
+    const [spotData, perpData] = await Promise.all([
+      cmc("/v2/cryptocurrency/market-pairs/latest", {
+        symbol, category: "spot", matched_symbol: "USDT", convert: "USD",
+        limit: 5000, aux: "market_url"
+      }),
+      cmc("/v5/cryptocurrency/derivatives/market-pairs/list/latest", {
+        crypto_symbol: symbol, category: "perpetual", matched_symbol: "USDT",
+        convert: "USD", limit: 5000
+      })
+    ]);
+    const spots = (spotData.market_pairs || [])
+      .filter(p => quoteSymbol(p) === "USDT" && marketSymbol(p) === pair && !p.outlier_detected && !p.exclusions)
+      .map(cleanSpot).filter(p => validNumber(p.price));
+    const perps = (perpData.market_pairs || [])
+      .filter(p => quoteSymbol(p) === "USDT" && marketSymbol(p, true) === pair && !p.outlier_detected && !p.exclusions)
+      .map(cleanPerp).filter(p => validNumber(p.price));
+    const results = [];
+    for (const buyId of ids) for (const sellId of ids) {
+      if (buyId === sellId) continue;
+      const buyExchange = spots.filter(p => matchesExchange({ exchange: { slug: p.exchangeSlug } }, buyId));
+      const sellExchange = perps.filter(p => matchesExchange({ exchange: { exchange_slug: p.exchangeSlug } }, sellId, true));
+      for (const spot of buyExchange) for (const perp of sellExchange) {
+        const grossSpreadPct = (perp.price / spot.price - 1) * 100;
+        results.push({
+          pair, buyExchange: buyId, sellExchange: sellId,
+          buyExchangeName: spot.exchangeName, sellExchangeName: perp.exchangeName,
+          buyPrice: spot.price, sellPrice: perp.price,
+          amount, grossSpreadPct, netSpreadPct: null,
+          buyVolume24hUsd: validNumber(spot.volume24hUsd) ? spot.volume24hUsd : null,
+          sellVolume24hUsd: validNumber(perp.volume24hUsd) ? perp.volume24hUsd : null,
+          fundingRatePct: perp.fundingRate === null ? null : perp.fundingRate * 100,
+          openInterestUsd: validNumber(perp.openInterest) ? perp.openInterest : null,
+          feesConfirmed: false, fundingConfirmed: perp.fundingRate !== null,
+          slippagePct: null, liquidityUsd: null,
+          buyUpdatedAt: spot.updatedAt, sellUpdatedAt: perp.updatedAt,
+          buyUrl: spot.marketUrl, sellUrl: null
+        });
+      }
     }
+    results.sort((a,b) => b.grossSpreadPct - a.grossSpreadPct);
+    return res.status(200).json({
+      source: "CoinMarketCap",
+      sourceUpdatedAt: new Date().toISOString(),
+      strategy: "Spot price vs USDT perpetual reference price",
+      pair, amount, exchanges: EXCHANGES.map(({id,name})=>({id,name})),
+      results,
+      notice: "Это сравнение последних рыночных цен CoinMarketCap, а не исполнимый стаканный сигнал. CMC не предоставляет здесь bid/ask, глубину стакана, пользовательские комиссии или проскальзывание. Чистая прибыль не рассчитывается."
+    });
+  } catch (error) {
+    return res.status(502).json({ error: error.message || "Не удалось получить рыночные данные CoinMarketCap." });
   }
-  results.sort((a, b) => (b.netSpreadPct ?? -Infinity) - (a.netSpreadPct ?? -Infinity));
-  const supported = EXCHANGES.map(e => ({
-    ...e, adapterAvailable: ccxt.exchanges.includes(e.id)
-  }));
-  return res.status(200).json({
-    source: "Публичные API бирж через CCXT",
-    strategy: "Покупка Spot / продажа USDT-M Perpetual",
-    pair, amount, updatedAt: new Date().toISOString(),
-    exchanges: supported, results, errors,
-    notice: "Чистый результат рассчитывается только при наличии ставок комиссий и Funding Rate. Публичные тарифы биржи могут отличаться от персонального уровня аккаунта."
-  });
 }
