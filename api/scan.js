@@ -50,7 +50,7 @@ const number = value => {
   return Number.isFinite(n) ? n : null;
 };
 const normalizeLevels = levels => (Array.isArray(levels) ? levels : [])
-  .map(x => [number(x?.[0]), number(x?.[1])])
+  .map(x => Array.isArray(x)?[number(x[0]),number(x[1])]:[number(x?.price),number(x?.quantity??x?.qty)])
   .filter(x => x[0] > 0 && x[1] > 0);
 const pairParts = pair => pair.split("/");
 const customJson = async (url) => {
@@ -100,8 +100,15 @@ async function fetchCustom(id,marketType,base,quote){
   const compact=base+quote;
   const underscored=base.toLowerCase()+"_"+quote.toLowerCase();
   if(id==="ourbit"&&marketType==="spot"){
-    const d=await customJson("https://api.ourbit.com/api/v3/depth?symbol="+compact+"&limit=1000");
-    return {exchange:id,marketType,bids:normalizeLevels(d.bids),asks:normalizeLevels(d.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:d.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"Ourbit public Spot API"};
+    const symbol=base+"_"+quote;
+    const [d,t,symbols]=await Promise.all([
+      customJson("https://www.ourbit.com/open/api/v2/market/depth?symbol="+symbol+"&depth=2000"),
+      customJson("https://www.ourbit.com/open/api/v2/market/ticker?symbol="+symbol),
+      customJson("https://www.ourbit.com/open/api/v2/market/symbols")
+    ]);
+    const book=d?.data||d, ticker=t?.data||t;
+    const symbolInfo=(Array.isArray(symbols?.data)?symbols.data:[]).find(x=>String(x.symbol).toUpperCase()===symbol);
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.last),volume24hUsd:number(ticker.amount),fundingRate:null,takerFee:number(symbolInfo?.taker_fee_rate),timestamp:number(book.timestamp)||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"Ourbit public Spot API"};
   }
   if(id==="kcex"&&marketType==="spot"){
     const [d,t,c]=await Promise.all([
