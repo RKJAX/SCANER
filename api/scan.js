@@ -118,12 +118,38 @@ async function fetchCustom(id,marketType,base,quote){
     return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Spot API"};
   }
   if(id==="ju"&&marketType==="swap"){
-    const d=await customJson("https://api.jucoin.com/v1/future-u/market/public/cg/orderbook?symbol="+base+"-"+quote+"&level=200");
-    const book=d?.data||d;
-    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Perpetual API"};
+    const [contracts,depth]=await Promise.all([
+      customJson("https://api.jucoin.com/v1/future-u/market/public/cg/contracts"),
+      customJson("https://api.jucoin.com/v1/future-u/market/public/cg/orderbook?symbol="+base+"-"+quote+"&level=200")
+    ]);
+    const list=Array.isArray(contracts?.data)?contracts.data:[];
+    const contract=list.find(x=>String(x.symbol||"").toUpperCase()===underscored.toUpperCase()||String(x.ticker_id||"").toUpperCase()===base+"-"+quote);
+    if(!contract)throw new Error("JU: USDT-M Perpetual контракт "+pair+" не найден.");
+    const book=depth?.data||depth;
+    const funding=number(contract.funding_rate??contract.next_funding_rate);
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(contract.last_price),volume24hUsd:number(contract.target_volume),fundingRate:funding==null?null:funding/100,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Perpetual API"};
   }
   if(id==="edgex"&&marketType==="swap"){
-    throw new Error("edgeX: сначала требуется загрузить metadata контрактов и сопоставить contractId. Подключение стакана будет включено после проверки формата metadata.");
+    const root="https://edgex-prod-v2.edgex.exchange";
+    const metadata=await customJson(root+"/api/v2/public/meta/getMetaData");
+    const objects=[];
+    const walk=value=>{if(!value||typeof value!=="object")return;if(Array.isArray(value)){for(const item of value)walk(item);return;}objects.push(value);for(const item of Object.values(value))walk(item);};
+    walk(metadata?.data??metadata);
+    const contract=objects.find(x=>{
+      const name=String(x.contractName??x.symbol??x.contractSymbol??"").toUpperCase().replace(/[-_/]/g,"");
+      return (name===base+quote||name===base+quote+"PERP")&&x.contractId!=null;
+    });
+    if(!contract)throw new Error("edgeX: USDT Perpetual контракт "+pair+" не найден в metadata.");
+    const contractId=contract.contractId;
+    const [depth,funding]=await Promise.all([
+      customJson(root+"/api/v2/public/quote/getDepth?contractId="+encodeURIComponent(contractId)+"&level=200"),
+      customJson(root+"/api/v2/public/funding/getLatestFundingRate?contractId="+encodeURIComponent(contractId)).catch(()=>null)
+    ]);
+    const bookPayload=depth?.data;
+    const book=Array.isArray(bookPayload)?bookPayload[0]:bookPayload;
+    const fundingPayload=funding?.data;
+    const fundingRecord=Array.isArray(fundingPayload)?fundingPayload[0]:fundingPayload;
+    return {exchange:id,marketType,bids:normalizeLevels(book?.bids),asks:normalizeLevels(book?.asks),last:null,volume24hUsd:null,fundingRate:number(fundingRecord?.fundingRate??fundingRecord?.funding_rate),takerFee:number(contract.takerFee??contract.taker_fee),timestamp:number(depth?.responseTime)||Date.now(),marketUrl:EXCHANGE_LINKS[id],source:"edgeX public Perpetual API"};
   }
   if(id==="levex") throw new Error("LeveX: официальный справочный центр сообщает, что публичный API пока не предоставляется.");
   throw new Error("Для этого рынка публичный endpoint ещё не подключён.");
