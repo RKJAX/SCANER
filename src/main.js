@@ -54,7 +54,7 @@ function renderFeed(){
       <div class="panel-actions"><span class="field-hint">Расчёт по реальным стаканам с учётом доступных комиссий и Funding Rate.</span><button class="primary-btn" id="scan" ${state.loading?"disabled":""}>${state.loading?"Сканирование…":"⌁  Сканировать"}</button></div>
     </section>
     <section class="results-section"><div class="section-heading"><div><h2>Возможности</h2><span class="count-pill">${state.results.length}</span></div><button class="filter-link" data-view="filters">Фильтры ↗</button></div>
-      ${state.errors.length?'<div class="warning-note">'+state.errors.map(e=>esc(label(e.exchange)+" · "+(e.marketType==="spot"?"Spot":"Perpetual")+": "+e.message)).join("<br>")+"</div>":""}
+      ${state.errors.length?'<div class="warning-note"><strong>Пропущенные источники (ошибка API)</strong><br>'+state.errors.map(e=>esc(label(e.exchange)+" · "+(e.marketType==="spot"?"Spot":"Perpetual")+": "+e.message)).join("<br>")+"</div>":""}
       <div class="cards-list">${cards}</div>
       <p class="footnote">Расчёт использует публичные стаканы бирж. Чистая доходность отображается только при наличии данных о комиссиях и Funding Rate.</p>
     </section>`);
