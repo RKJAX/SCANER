@@ -12,10 +12,6 @@
 .profit-value{font-size:30px;color:#8290a2}
 .range-field small{font-size:9px;color:#a0abba}
 
-.market-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr)) auto;align-items:center;gap:12px;padding:16px 20px;margin:-5px 0 25px;border-radius:16px;background:var(--bg);box-shadow:var(--inset)}
-.market-metric{display:flex;flex-direction:column;gap:6px;min-width:0}.market-metric small{font-size:8px;letter-spacing:.06em;color:#9aa6b6}.market-metric strong{font-size:15px;color:#536176;font-weight:700}.market-source{font-size:8px;color:#a0abba;white-space:nowrap}.market-loading,.market-unavailable{grid-column:1/-1;font-size:10px;color:#9aa6b6}.market-unavailable{color:#b17b56}
-@media(max-width:850px){.market-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.market-source{grid-column:1/-1}}
-@media(max-width:560px){.market-strip{padding:14px 12px;gap:12px}.market-metric strong{font-size:13px}.market-metric small{font-size:7px}}
 
 .net-number{font-size:14px;color:#9aa6b6;font-weight:600}
 .profit-value{font-size:30px;color:#8290a2}
