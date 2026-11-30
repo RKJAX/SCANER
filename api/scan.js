@@ -110,6 +110,9 @@ async function fetchCustom(id,marketType,base,quote){
     const symbolInfo=(Array.isArray(symbols?.data)?symbols.data:[]).find(x=>String(x.symbol).toUpperCase()===symbol);
     return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.last),volume24hUsd:number(ticker.amount),fundingRate:null,takerFee:number(symbolInfo?.taker_fee_rate),timestamp:number(book.timestamp)||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"Ourbit public Spot API"};
   }
+  if(id==="ourbit"&&marketType==="swap")throw new Error("Ourbit: в опубликованной документации подтверждён публичный Spot API; публичный USDT-M Perpetual endpoint не подтверждён.");
+  if(id==="kcex"&&marketType==="swap")throw new Error("KCEX: в опубликованной документации подтверждён публичный Spot API; публичный USDT-M Perpetual endpoint не подтверждён.");
+  if(id==="edgex"&&marketType==="spot")throw new Error("edgeX: публичный API этой платформы предоставляет Perpetual рынки; Spot рынок не подтверждён.");
   if(id==="kcex"&&marketType==="spot"){
     const [d,t,c]=await Promise.all([
       customJson("https://api.kkcex.com/data/api/v1/getDepth?market="+underscored),
