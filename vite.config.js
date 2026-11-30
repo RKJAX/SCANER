@@ -1,6 +1,5 @@
 import { defineConfig } from "vite";
 import scanHandler from "./api/scan.js";
-import marketHandler from "./api/market.js";
 function apiMiddleware(handler) {
   return (req, res, next) => {
     req.query = Object.fromEntries(new URL(req.url || "/", "http://localhost").searchParams);
@@ -14,7 +13,6 @@ export default defineConfig({
     host: "0.0.0.0",
     configureServer(server) {
       server.middlewares.use("/api/scan", apiMiddleware(scanHandler));
-      server.middlewares.use("/api/market", apiMiddleware(marketHandler));
     }
   }
 });
