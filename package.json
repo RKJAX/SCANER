@@ -8,6 +8,9 @@
     "build": "vite build",
     "preview": "vite preview"
   },
+  "dependencies": {
+    "ccxt": "^4.5.30"
+  },
   "devDependencies": {
     "vite": "^6.1.0"
   }
