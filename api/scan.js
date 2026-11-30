@@ -123,9 +123,13 @@ async function fetchCustom(id,marketType,base,quote){
     return {exchange:id,marketType,bids:normalizeLevels(d.bids),asks:normalizeLevels(d.asks),last:number(t.price??d.last),volume24hUsd:number(t.moneyVol),fundingRate:null,takerFee:number(cfg.taker),timestamp:Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"KCEX public Spot API"};
   }
   if(id==="ju"&&marketType==="spot"){
-    const d=await customJson("https://api.jucoin.com/v1/spot/public/depth?symbol="+underscored+"&limit=1000");
+    const [d,t]=await Promise.all([
+      customJson("https://api.jucoin.com/v1/spot/public/depth?symbol="+underscored+"&limit=1000"),
+      customJson("https://api.jucoin.com/v1/spot/public/ticker/24h?symbol="+underscored)
+    ]);
     const book=d?.data||d;
-    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:null,volume24hUsd:null,fundingRate:null,takerFee:null,timestamp:book.timestamp||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Spot API"};
+    const ticker=Array.isArray(t?.data)?t.data[0]:(t?.data||t);
+    return {exchange:id,marketType,bids:normalizeLevels(book.bids),asks:normalizeLevels(book.asks),last:number(ticker.c),volume24hUsd:number(ticker.v),fundingRate:null,takerFee:null,timestamp:book.timestamp||ticker.t||Date.now(),marketUrl:EXCHANGE_LINKS[id].replace("{base}",base).replace("{quote}",quote),source:"JU public Spot API"};
   }
   if(id==="ju"&&marketType==="swap"){
     const [contracts,depth]=await Promise.all([
