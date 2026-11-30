@@ -25,7 +25,7 @@ function shell(content) {
         <div class="sidebar-bottom"><span class="status-dot"></span><span>Публичные данные</span></div>
       </aside>
       <main class="main-area">
-        <header class="topbar"><div class="mobile-brand">RKJAX <b>SCANER</b></div><div class="top-status"><span class="pulse"></span> LIVE DATA</div><span class="top-date">Межбиржевой мониторинг</span></header>
+        <header class="topbar"><div class="mobile-brand">RKJAX <b>SCANER</b></div><div class="top-status"><span class="pulse"></span> PUBLIC DATA</div><span class="top-date">Межбиржевой мониторинг</span></header>
         <div class="content">${content}</div>
       </main>
     </div>`;
@@ -35,7 +35,7 @@ function bindNav(){document.querySelectorAll("[data-view]").forEach(b=>b.addEven
 function renderFeed(){
   const cards = state.results.length ? state.results.map((r,i)=>`
     <article class="op-card">
-      <div class="card-top"><div><span class="pair-name">${esc(r.pair)}</span><span class="strategy-tag">SPOT / PERP</span></div><span class="live-tag"><i></i> LIVE</span></div>
+      <div class="card-top"><div><span class="pair-name">${esc(r.pair)}</span><span class="strategy-tag">SPOT / PERP</span></div><span class="live-tag"><i></i> CURRENT DATA</span></div>
       <div class="route"><span class="exchange-logo">${esc(label(r.buyExchange).slice(0,2))}</span><span>${esc(label(r.buyExchange))}</span><b>BUY SPOT</b><span class="route-arrow">→</span><span class="exchange-logo alt">${esc(label(r.sellExchange).slice(0,2))}</span><span>${esc(label(r.sellExchange))}</span><b>SELL PERP</b></div>
       <div class="yield-row"><div><small>ВАЛОВОЙ СПРЕД</small><strong class="yield-number">${pct(r.grossSpreadPct)}</strong></div><div><small>ЧИСТЫЙ СПРЕД</small><strong class="net-number ${r.netSpreadPct>0?"positive":""}">${pct(r.netSpreadPct)}</strong></div></div>
       <div class="data-row"><span>Комиссии <b>${r.feesConfirmed?fmt((r.buyFeePct||0)+(r.sellFeePct||0),4)+"%":"нет данных"}</b></span><span>Funding <b>${pct(r.fundingRatePct)}</b></span><span>Ликвидность <b>${fmt(r.liquidityUsd,0)}</b></span><span>Проскальзывание <b>${pct(r.slippagePct)}</b></span></div>
@@ -51,7 +51,7 @@ function renderFeed(){
         <label class="field"><span>Торговая пара</span><input class="field-control" id="pair" value="${esc(state.pair)}" placeholder="BTC/USDT" /></label>
         <label class="field"><span>Сумма сделки (USDT)</span><input class="field-control" id="amount" type="number" min="1" step="100" value="${esc(state.amount)}" /></label>
       </div>
-      <div class="exchange-picker" id="exchange-picker" hidden>${exchanges.map(([id,name])=>`<label><input type="checkbox" value="${id}" ${state.selected.includes(id)?"checked":""}><span>${name}</span><small>${id==="kraken"||id==="coinbase"?"Spot / деривативы проверяются отдельно":"Публичный API"}</small></label>`).join("")}</div>
+      <div class="exchange-picker" id="exchange-picker" hidden>${exchanges.map(([id,name])=>`<label><input type="checkbox" value="${id}" ${state.selected.includes(id)?"checked":""}><span>${name}</span><small>${id==="kraken"||id==="coinbase"?"Spot / деривативы проверяются отдельно":"Проверка API при сканировании"}</small></label>`).join("")}</div>
       <div class="panel-actions"><span class="field-hint">Расчёт по глубине стакана, комиссиям и Funding Rate</span><button class="primary-btn" id="scan" ${state.loading?"disabled":""}>${state.loading?"Сканирование…":"⌁  Сканировать"}</button></div>
     </section>
     <section class="results-section"><div class="section-heading"><div><h2>Возможности</h2><span class="count-pill">${state.results.length}</span></div><button class="filter-link" data-view="filters">Фильтры ↗</button></div>

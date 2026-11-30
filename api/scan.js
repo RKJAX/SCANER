@@ -22,7 +22,7 @@ function getExchange(id) {
   }
   return instances.get(id);
 }
-const num = (v) => Number.isFinite(Number(v)) ? Number(v) : null;
+const num = (v) => v === null || v === undefined || v === "" ? null : (Number.isFinite(Number(v)) ? Number(v) : null);
 function buyForQuote(asks, quoteAmount) {
   let remaining = quoteAmount, base = 0, quote = 0;
   for (const [price, qty] of asks || []) {
