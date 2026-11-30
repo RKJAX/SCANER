@@ -76,7 +76,7 @@ function render() {
           <span class="brand-name">RKJAX <b>SCANER</b></span>
         </a>
         <div class="topbar-right">
-          <span class="connection"><i></i> Мониторинг рынка</span>
+          <span class="connection"><i></i> Подключение источников</span>
           <span class="updated">Ожидание подключения источников</span>
         </div>
       </header>
@@ -88,7 +88,7 @@ function render() {
             <h1>Арбитражные возможности</h1>
             <p>Сравнение цен и расчёт потенциального результата по торговым площадкам.</p>
           </div>
-          <div class="live-indicator"><span></span> LIVE DATA</div>
+          <div class="live-indicator"><span></span> API SETUP</div>
         </section>
 
         <section class="filters-panel" aria-label="Фильтры">
