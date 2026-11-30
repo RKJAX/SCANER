@@ -155,15 +155,18 @@ async function fetchCustom(id,marketType,base,quote){
     });
     if(!contract)throw new Error("edgeX: USDT Perpetual контракт "+pair+" не найден в metadata.");
     const contractId=contract.contractId;
-    const [depth,funding]=await Promise.all([
+    const [depth,funding,ticker]=await Promise.all([
       customJson(root+"/api/v2/public/quote/getDepth?contractId="+encodeURIComponent(contractId)+"&level=200"),
-      customJson(root+"/api/v2/public/funding/getLatestFundingRate?contractId="+encodeURIComponent(contractId)).catch(()=>null)
+      customJson(root+"/api/v2/public/funding/getLatestFundingRate?contractId="+encodeURIComponent(contractId)).catch(()=>null),
+      customJson(root+"/api/v2/public/quote/getTickerSummary?contractId="+encodeURIComponent(contractId)).catch(()=>null)
     ]);
     const bookPayload=depth?.data;
     const book=Array.isArray(bookPayload)?bookPayload[0]:bookPayload;
     const fundingPayload=funding?.data;
     const fundingRecord=Array.isArray(fundingPayload)?fundingPayload[0]:fundingPayload;
-    return {exchange:id,marketType,bids:normalizeLevels(book?.bids),asks:normalizeLevels(book?.asks),last:null,volume24hUsd:null,fundingRate:number(fundingRecord?.fundingRate??fundingRecord?.funding_rate),takerFee:number(contract.takerFee??contract.taker_fee),timestamp:number(depth?.responseTime)||Date.now(),marketUrl:EXCHANGE_LINKS[id],source:"edgeX public Perpetual API"};
+    const tickerPayload=ticker?.data;
+    const tickerRecord=Array.isArray(tickerPayload)?tickerPayload[0]:tickerPayload;
+    return {exchange:id,marketType,bids:normalizeLevels(book?.bids),asks:normalizeLevels(book?.asks),last:number(tickerRecord?.lastPrice??tickerRecord?.last_price),volume24hUsd:number(tickerRecord?.quoteVolume??tickerRecord?.volume24h??tickerRecord?.turnover24h??tickerRecord?.volume24hUsd),fundingRate:number(fundingRecord?.fundingRate??fundingRecord?.funding_rate),takerFee:number(contract.takerFee??contract.taker_fee),timestamp:number(depth?.responseTime)||Date.now(),marketUrl:EXCHANGE_LINKS[id],source:"edgeX public Perpetual API"};
   }
   if(id==="levex") throw new Error("LeveX: официальный справочный центр сообщает, что публичный API пока не предоставляется.");
   throw new Error("Для этого рынка публичный endpoint ещё не подключён.");
